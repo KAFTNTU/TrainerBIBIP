@@ -102,6 +102,12 @@
             padding: 4px;
             font-size: 14px;
         }
+
+        /* --- SPEED SLIDER STYLES --- */
+        input[type=range] { -webkit-appearance: none; width: 100%; background: transparent; }
+        input[type=range]::-webkit-slider-thumb { -webkit-appearance: none; height: 20px; width: 20px; border-radius: 50%; background: #3b82f6; cursor: pointer; margin-top: -8px; box-shadow: 0 0 10px rgba(59,130,246,0.5); }
+        input[type=range]::-webkit-slider-runnable-track { width: 100%; height: 4px; cursor: pointer; background: #334155; border-radius: 2px; }
+
     </style>
 </head>
 <body class="h-screen flex flex-col">
@@ -150,6 +156,15 @@
         <!-- Controls -->
         <div class="w-full max-w-xs space-y-2 pb-6">
             
+            <!-- Speed Slider (NEW) -->
+            <div class="w-full bg-slate-800/30 p-3 rounded-xl border border-slate-700/30">
+                <div class="flex justify-between text-[10px] text-slate-400 mb-2 uppercase tracking-wide font-bold">
+                    <span>Потужність</span>
+                    <span id="speedVal" class="text-blue-400">100%</span>
+                </div>
+                <input type="range" id="speedSlider" min="10" max="100" value="100" step="10">
+            </div>
+
             <button id="btnRecord" class="w-full py-3 rounded-xl bg-slate-800 border border-slate-600 text-slate-300 font-bold text-lg shadow-lg hover:bg-slate-700 transition-all flex items-center justify-center gap-3">
                 <i class="fa-solid fa-circle text-red-500"></i>
                 <span id="recText">ПОЧАТИ ЗАПИС</span>
@@ -233,6 +248,7 @@
         // Current State
         let currentSensors = [0, 0, 0, 0]; // 0-255
         let currentMotors = { l: 0, r: 0 }; // -100 to 100
+        let speedMultiplier = 1.0; // Default full speed
 
         // === SLIP FUNCTIONS (EXACTLY AS IN MAIN APP) ===
         function slipEncode(dataArray) {
@@ -337,6 +353,16 @@
             } catch(e) { alert("Error: " + e); }
         });
 
+        // === SPEED CONTROL ===
+        const speedSlider = document.getElementById('speedSlider');
+        const speedVal = document.getElementById('speedVal');
+        
+        speedSlider.addEventListener('input', (e) => {
+            const val = e.target.value;
+            speedVal.innerText = val + '%';
+            speedMultiplier = val / 100;
+        });
+
         // === RECORDING LOGIC ===
         const btnRecord = document.getElementById('btnRecord');
         const recText = document.getElementById('recText');
@@ -427,19 +453,16 @@
             const pred = model.predict(sensTensor);
             const data = await pred.data(); // [L, R]
             
-            const l = Math.round(data[0] * 100);
-            const r = Math.round(data[1] * 100);
+            // Convert to motor speed AND Apply Speed Multiplier
+            const l = Math.round(data[0] * 100 * speedMultiplier);
+            const r = Math.round(data[1] * 100 * speedMultiplier);
             
             sensTensor.dispose(); pred.dispose();
             
             // Send to motors
             sendDrivePacket(l, r, 0, 0);
             
-            // Visual Update (Joystick Ghost)
-            // Just simulate stick position roughly
-            const stick = document.getElementById('joystick-stick');
-            // This is just a visual approximation
-            // L+R ~ Y axis, L-R ~ X axis
+            // Optional: Visual Stick Update (Ghost)
             // const y = (l + r) / 2; const x = (l - r) / 2;
             // stick.style.transform = `translate(${x}px, ${-y}px)`; 
         }
@@ -487,8 +510,16 @@
             let vL = valY + valX;
             let vR = valY - valX;
             
-            currentMotors.l = Math.max(-100, Math.min(100, vL));
-            currentMotors.r = Math.max(-100, Math.min(100, vR));
+            // Clamp
+            vL = Math.max(-100, Math.min(100, vL));
+            vR = Math.max(-100, Math.min(100, vR));
+            
+            // Apply Speed Multiplier
+            vL = Math.round(vL * speedMultiplier);
+            vR = Math.round(vR * speedMultiplier);
+            
+            currentMotors.l = vL;
+            currentMotors.r = vR;
             
             if(!isTesting) { // Only send manual controls if not in AI test mode
                 sendDrivePacket(currentMotors.l, currentMotors.r, 0, 0);
